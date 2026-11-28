@@ -13,6 +13,18 @@ def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
+def test_activity_main_uses_api_identity_instead_of_history_fallback() -> None:
+    text = _read_text(CORPORATION_GS)
+    translator = text.split("var _translateActivityRows = function(items) {", 1)[1].split(
+        "var _writeActivitySummary", 1
+    )[0]
+    assert "item.mainCharacterName || 'Nepřiřazeno'" in translator
+    assert "Universe.getMainName" not in translator
+    assert "meta.identitySyncWarning" in text
+    assert "meta.unmappedCount" in text
+    assert "sheet.getRange(4, 1).setValue(identityNote)" in text
+
+
 def test_history_sheet_syncs_missing_character_rows_into_main_mapping() -> None:
     text = _read_text(CORPORATION_GS)
 

@@ -510,7 +510,15 @@ def create_app() -> Starlette:
         log(2, f"GET /api/corporation/{corporation_id}/activity/report/{year}/{month}")
         try:
             await request.app.state.user_info.validate_token(request.headers.get("authorization"))
+            identity_warning = None
+            try:
+                await request.app.state.tax_service.sync_identities(corporation_id)
+            except Exception as exc:
+                identity_warning = str(exc)
+                log(3, f"activity identity sync warning: {exc}")
             items = await request.app.state.activity_service.get_report(year, month)
+            if identity_warning:
+                items.setdefault("meta", {})["identitySyncWarning"] = identity_warning
             return JSONResponse(items)
         except Exception as exc:
             return PlainTextResponse(f"Chyba: {exc}")

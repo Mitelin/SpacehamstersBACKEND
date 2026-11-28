@@ -348,7 +348,7 @@ const Corporation = (()=>{
       var shipTypeId = item.shipTypeId || '';
       return [
         pilot,
-        Universe.getMainName(pilot),
+        item.mainCharacterName || 'Nepřiřazeno',
         Number(item.activeDays || 0),
         item.seenToday ? 'ANO' : '',
         Number(item.estimatedHours || 0),
@@ -365,6 +365,15 @@ const Corporation = (()=>{
   }
 
   var _writeActivitySummary = function(sheet, rows, meta, year, month) {
+    var identityNote = 'Rok vyplň jako 2026, měsíc číslem 1-12. Prázdná pole = aktuální měsíc. Main: přiřazení z Alliance Auth.';
+    if (Number(meta.unmappedCount || 0) > 0) {
+      identityNote += ' Nepřiřazeno: ' + Number(meta.unmappedCount) + ' pilotů.';
+    }
+    if (meta.identitySyncWarning) {
+      identityNote += ' POZOR: aktualizace přiřazení selhala, používá se poslední uložené mapování. ' + meta.identitySyncWarning;
+    }
+    sheet.getRange(4, 1).setValue(identityNote).setWrap(true);
+
     var clearRows = Math.max(0, sheet.getMaxRows() - ACTIVITY_SUMMARY_START_ROW + 1);
     if (clearRows > 0) {
       sheet.getRange(ACTIVITY_SUMMARY_START_ROW, 1, clearRows, ACTIVITY_SUMMARY_HEADERS.length).clearContent().clearFormat();

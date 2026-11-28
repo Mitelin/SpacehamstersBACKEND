@@ -992,17 +992,39 @@ class ActivityService:
         monthly_report = await self._get_report_from_monthly(y, m)
         if monthly_report is not None:
             interval_report = self._build_report_from_intervals(await self._fetch_interval_month_rows(y, m), y, m)
-            return self._merge_monthly_interval_reports(monthly_report, interval_report, y, m)
+            report = self._merge_monthly_interval_reports(monthly_report, interval_report, y, m)
+        else:
+            report = _build_report_from_rows(await self._fetch_raw_month_rows(y, m), y, m)
+            report = {
+                "summary": _jsonable_rows(report["summary"]),
+                "meta": {
+                    "year": y,
+                    "month": m,
+                    "pilotCount": int(report["meta"].get("pilotCount") or 0),
+                    "snapshotCount": int(report["meta"].get("snapshotCount") or 0),
+                    "latestSnapshotAt": _jsonable_value(report["meta"].get("latestSnapshotAt")),
+                    "monthKey": report["meta"].get("monthKey"),
+                },
+            }
 
-        report = _build_report_from_rows(await self._fetch_raw_month_rows(y, m), y, m)
-        return {
-            "summary": _jsonable_rows(report["summary"]),
-            "meta": {
-                "year": y,
-                "month": m,
-                "pilotCount": int(report["meta"].get("pilotCount") or 0),
-                "snapshotCount": int(report["meta"].get("snapshotCount") or 0),
-                "latestSnapshotAt": _jsonable_value(report["meta"].get("latestSnapshotAt")),
-                "monthKey": report["meta"].get("monthKey"),
-            },
-        }
+        identities = await db.fetch_all(
+            """
+            SELECT characterID AS characterId, mainCharacterID AS mainCharacterId,
+                   mainCharacterName
+            FROM corpTaxIdentity
+            """,
+            [],
+        )
+        identities_by_character = {int(row["characterId"]): row for row in identities}
+        unmapped_count = 0
+        for item in report["summary"]:
+            identity = identities_by_character.get(int(item["characterId"]))
+            main_id = identity.get("mainCharacterId") if identity else None
+            main_name = str(identity.get("mainCharacterName") or "").strip() if identity else ""
+            mapped = bool(main_id and main_name)
+            item["mainCharacterId"] = int(main_id) if mapped else None
+            item["mainCharacterName"] = main_name if mapped else None
+            if not mapped:
+                unmapped_count += 1
+        report["meta"]["unmappedCount"] = unmapped_count
+        return report

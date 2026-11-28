@@ -307,6 +307,19 @@ Two options:
 
 Note: scheduler/ESI sync requires that the CEO OAuth token exists in DB (via `POST /api/userInfo`).
 
+### Corp Activity main characters
+
+The Activity report resolves `mainCharacterId` and `mainCharacterName` by character
+ID using the Alliance Auth identity cache shared with taxes. Each report request
+refreshes that cache; if the export fails, the report uses cached identities and
+includes `meta.identitySyncWarning`. Unmapped characters have null main fields and
+are counted in `meta.unmappedCount`.
+
+The sheet displays the API main name, or `Nepřiřazeno` when unmapped, and shows
+identity refresh warnings above the table. It no longer uses the manual Historie
+mapping for Activity. Deploy the backend and [Corporation.gs](ZAMEK/SCRIPTS/Corporation.gs),
+then refresh Corp Activity. Alliance Auth export configuration is the same as for taxes.
+
 ### Blueprints
 
 - `POST /api/blueprints/calculate` — compute jobs + materials for requested output types

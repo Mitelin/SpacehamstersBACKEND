@@ -26,6 +26,28 @@ def test_nakup_list_uses_all_project_divisions_for_stock() -> None:
     ), "Nakup list must scan all configured project hangar cells instead of only B2."
 
 
+def test_nakup_list_minerals_use_manufacturing_stock_only() -> None:
+    text = _read_text(ZASOBOVANI_GS)
+
+    mineral_set = re.search(r"const\s+MANUFACTURING_MINERALS\s*=\s*new Set\(\[([^\]]+)\]\)", text)
+    assert mineral_set is not None
+    assert set(re.findall(r"'([^']+)'", mineral_set.group(1))) == {
+        "Tritanium", "Pyerite", "Mexallon", "Isogen", "Nocxium", "Zydrine", "Megacyte",
+    }
+    assert re.search(r"manufacturingHangar\s*=\s*String\(sh\.getRange\(2,\s*PROJECT_HANGAR_PARAM_COL", text)
+    assert "Corporation.getHangarByName('Manufactoring', label)" in text
+    assert "Corporation.getHangarByName('Manufactoring', 'Produkty - Prebytky')" in text
+    assert re.search(
+        r"String\(row\[0\]\)\s*===\s*String\(hangar\.locationID\)\s*&&\s*"
+        r"\(hangar\.locationType\s*===\s*'item'\s*\|\|\s*String\(row\[2\]\)\s*===\s*String\(hangar\.locationFlag\)\)",
+        text,
+    ), "Root hangars with shared location IDs must also match their division flag."
+    assert re.search(
+        r"MANUFACTURING_MINERALS\.has\(item\)\s*\?\s*!isManufacturingStock_\(rows\[i\]\)\s*:\s*!isProdHangar_\(hangar\)",
+        text,
+    )
+
+
 def test_nakup_list_applies_global_buy_buffer_with_round_up() -> None:
     text = _read_text(ZASOBOVANI_GS)
 

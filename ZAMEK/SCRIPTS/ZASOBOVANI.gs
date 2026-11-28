@@ -47,6 +47,9 @@ const Zasobovani = (() => {
 
   // Fallback division label if no project has B2 filled.
   const DEFAULT_PROD_DIVISION = 'Industry skladka';
+  const MANUFACTURING_MINERALS = new Set([
+    'Tritanium', 'Pyerite', 'Mexallon', 'Isogen', 'Nocxium', 'Zydrine', 'Megacyte',
+  ]);
 
   const toNum_ = (v) => {
     const n = (typeof v === 'number') ? v : Number(String(v || '').trim().replace(/[\s,]/g, ''));
@@ -137,8 +140,10 @@ const Zasobovani = (() => {
     // Returns:
     // - needsByName: Map itemName -> totalRequired
     // - prodDivisions: Set base division names (used for stock filter)
+    // - manufacturingHangars: Set of configured B2 hangars
     const needsByName = new Map();
     const prodDivisions = new Set();
+    const manufacturingHangars = new Set();
 
     for (let i = 0; i < PROJECT_NAMES.length; i++) {
       const name = PROJECT_NAMES[i];
@@ -147,6 +152,9 @@ const Zasobovani = (() => {
 
       const lockVal = sh.getRange(LOCK_ROW, LOCK_COL, 1, 1).getValue();
       if (lockVal) continue;
+
+      const manufacturingHangar = String(sh.getRange(2, PROJECT_HANGAR_PARAM_COL, 1, 1).getValue() || '').trim();
+      if (manufacturingHangar) manufacturingHangars.add(manufacturingHangar);
 
       PROJECT_HANGAR_PARAM_ROWS.forEach(row => {
         const hangarLabel = sh.getRange(row, PROJECT_HANGAR_PARAM_COL, 1, 1).getValue();
@@ -169,10 +177,11 @@ const Zasobovani = (() => {
     }
 
     if (prodDivisions.size === 0) prodDivisions.add(DEFAULT_PROD_DIVISION);
-    return { needsByName, prodDivisions };
+    if (manufacturingHangars.size === 0) manufacturingHangars.add(DEFAULT_PROD_DIVISION);
+    return { needsByName, prodDivisions, manufacturingHangars };
   };
 
-  const loadStockByName_ = (ss, prodDivisions) => {
+  const loadStockByName_ = (ss, prodDivisions, manufacturingHangars) => {
     // Sklady: A..G = locationId, locationType, locationFlag, hangar, typeId, typeName, quantity
     // Returns Map itemName -> qtyInStock (only for selected production divisions).
     const sh = ss.getSheetByName(ASSETS_SHEET_NAME);
@@ -184,6 +193,18 @@ const Zasobovani = (() => {
 
     const rows = sh.getRange(2, 1, lastRow - 1, 7).getValues();
     const divisions = Array.from(prodDivisions || []);
+    const manufacturingStockHangars = [];
+    (manufacturingHangars || []).forEach(label => {
+      const hangar = Corporation.getHangarByName('Manufactoring', label);
+      if (hangar) manufacturingStockHangars.push(hangar);
+    });
+    const bufferHangar = Corporation.getHangarByName('Manufactoring', 'Produkty - Prebytky');
+    if (bufferHangar) manufacturingStockHangars.push(bufferHangar);
+
+    const isManufacturingStock_ = (row) => manufacturingStockHangars.some(hangar =>
+      String(row[0]) === String(hangar.locationID) &&
+      (hangar.locationType === 'item' || String(row[2]) === String(hangar.locationFlag))
+    );
 
     const isProdHangar_ = (hangarLabel) => {
       const h = String(hangarLabel || '');
@@ -199,10 +220,9 @@ const Zasobovani = (() => {
 
     for (let i = 0; i < rows.length; i++) {
       const hangar = rows[i][3];
-      if (!isProdHangar_(hangar)) continue;
-
       const item = normalizeName_(rows[i][5]);
       if (!item) continue;
+      if (MANUFACTURING_MINERALS.has(item) ? !isManufacturingStock_(rows[i]) : !isProdHangar_(hangar)) continue;
       const qty = toNum_(rows[i][6]);
       if (!(qty > 0)) continue;
 
@@ -270,8 +290,8 @@ const Zasobovani = (() => {
   return {
     updateNakupList: function() {
       const ss = SpreadsheetApp.getActive();
-      const { needsByName, prodDivisions } = loadProjectNeeds_(ss);
-      const stockByName = loadStockByName_(ss, prodDivisions);
+      const { needsByName, prodDivisions, manufacturingHangars } = loadProjectNeeds_(ss);
+      const stockByName = loadStockByName_(ss, prodDivisions, manufacturingHangars);
       writeNakupList_(ss, needsByName, stockByName, prodDivisions);
     }
   };

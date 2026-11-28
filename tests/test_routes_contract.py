@@ -97,6 +97,39 @@ def test_taxes_report_happy_path(app_client, monkeypatch: pytest.MonkeyPatch) ->
     assert seen == {"corporation_id": 123, "report": (1, 2026, 8)}
 
 
+@pytest.mark.parametrize("sync_fails", [False, True])
+def test_activity_report_refreshes_main_identities(app_client, monkeypatch: pytest.MonkeyPatch, sync_fails: bool) -> None:
+    app = app_client.app
+    _set_auth(app, monkeypatch)
+    calls = []
+
+    async def sync_identities(corporation_id: int) -> int:
+        assert corporation_id == 123
+        calls.append("identities")
+        if sync_fails:
+            raise RuntimeError("Identity export unavailable")
+        return 1
+
+    async def get_report(year: int, month: int) -> dict:
+        assert (year, month) == (2026, 11)
+        calls.append("report")
+        return {"summary": [{"characterId": 7, "characterName": "Alt",
+                             "mainCharacterId": 8, "mainCharacterName": "Main"}],
+                "meta": {"unmappedCount": 0}}
+
+    monkeypatch.setattr(app.state.tax_service, "sync_identities", sync_identities)
+    monkeypatch.setattr(app.state.activity_service, "get_report", get_report)
+    response = app_client.get("/api/corporation/123/activity/report/2026/11",
+                              headers={"authorization": "******"})
+    assert response.status_code == 200
+    assert calls == ["identities", "report"]
+    assert response.json()["summary"][0]["mainCharacterName"] == "Main"
+    if sync_fails:
+        assert response.json()["meta"]["identitySyncWarning"] == "Identity export unavailable"
+    else:
+        assert "identitySyncWarning" not in response.json()["meta"]
+
+
 def test_assets_sync_happy_path(app_client, monkeypatch: pytest.MonkeyPatch) -> None:
     app = app_client.app
     _set_auth(app, monkeypatch, user_token="user", ceo_token="ceo")
@@ -149,11 +182,16 @@ def test_activity_report_uses_user_token(app_client, monkeypatch: pytest.MonkeyP
     app = app_client.app
     _set_auth(app, monkeypatch, user_token="user", ceo_token="ceo")
 
+    async def sync_identities(corporation_id: int) -> int:
+        assert corporation_id == 123
+        return 1
+
     async def get_report(year: int, month: int):
         assert year == 2026
         assert month == 4
         return {"summary": [{"characterId": 1}], "meta": {"pilotCount": 1}}
 
+    monkeypatch.setattr(app.state.tax_service, "sync_identities", sync_identities)
     monkeypatch.setattr(app.state.activity_service, "get_report", get_report)
 
     resp = app_client.get("/api/corporation/123/activity/report/2026/4", headers={"authorization": "Bearer x"})

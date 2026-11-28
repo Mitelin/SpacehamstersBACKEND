@@ -9,11 +9,71 @@ from py_backend.services.activity import ActivityService, _build_incremental_act
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["monthly", "interval", "raw"])
+async def test_activity_report_resolves_alliance_auth_main_by_character_id(
+    monkeypatch: pytest.MonkeyPatch, source: str,
+) -> None:
+    esi = ESIClient("https://esi.test")
+    service = ActivityService(esi)
+    rows = [{
+        "characterId": character_id,
+        "characterName": name,
+        "activeDaysMask": 2,
+        "estimatedMinutes": 60,
+        "snapshotCount": 1,
+        "snapshotAt": datetime(2026, 4, 2, 11),
+        "lastSnapshotAt": datetime(2026, 4, 2, 11),
+        "intervalStart": datetime(2026, 4, 2, 10),
+        "intervalEnd": datetime(2026, 4, 2, 12),
+        "sourceSnapshotAt": datetime(2026, 4, 2, 12),
+        "logonDate": datetime(2026, 4, 2, 10),
+        "logoffDate": datetime(2026, 4, 2, 11),
+        "isOnline": 0,
+    } for character_id, name in [(7, "Alt Pilot"), (8, "Main Pilot"), (9, "Unknown Pilot")]]
+
+    async def fake_fetch_all(sql: str, params: list) -> list[dict]:
+        if "FROM corpTaxIdentity" in sql:
+            assert params == []
+            return [
+                {"characterId": 7, "characterName": "Old Alt Name",
+                 "mainCharacterId": 8, "mainCharacterName": "Main Pilot"},
+                {"characterId": 8, "mainCharacterId": 8, "mainCharacterName": "Main Pilot"},
+            ]
+        if "FROM corpActivityMonthly" in sql:
+            return rows if source != "raw" else []
+        if "FROM corpActivityIntervals" in sql:
+            return rows if source == "interval" else []
+        assert "FROM corpActivitySnapshots" in sql
+        assert source == "raw"
+        return rows
+
+    monkeypatch.setattr("py_backend.db.fetch_all", fake_fetch_all)
+    try:
+        report = await service.get_report(2026, 4)
+    finally:
+        await esi.close()
+
+    by_id = {item["characterId"]: item for item in report["summary"]}
+    assert by_id[7]["characterName"] == "Alt Pilot"
+    for character_id in (7, 8):
+        assert by_id[character_id]["mainCharacterId"] == 8
+        assert by_id[character_id]["mainCharacterName"] == "Main Pilot"
+    assert by_id[9]["mainCharacterId"] is None
+    assert by_id[9]["mainCharacterName"] is None
+    assert report["meta"]["unmappedCount"] == 1
+    assert report["meta"]["pilotCount"] == 3
+    assert all(item["estimatedMinutes"] == (120 if source == "interval" else 60)
+               for item in report["summary"])
+
+
+@pytest.mark.asyncio
 async def test_activity_report_aggregates_month_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     esi = ESIClient("https://esi.test")
     service = ActivityService(esi)
 
     async def fake_fetch_all(sql: str, params: list) -> list[dict]:
+        if "FROM corpTaxIdentity" in sql:
+            return []
         if "FROM corpActivityMonthly" in sql:
             assert params == [2026, 4]
             return []
@@ -87,6 +147,8 @@ async def test_activity_report_does_not_mark_stale_member_as_seen_today(monkeypa
             return current
 
     async def fake_fetch_all(sql: str, params: list) -> list[dict]:
+        if "FROM corpTaxIdentity" in sql:
+            return []
         if "FROM corpActivityMonthly" in sql:
             assert params == [2026, 4]
             return []
@@ -137,6 +199,8 @@ async def test_activity_report_merges_overlapping_sessions(monkeypatch: pytest.M
     service = ActivityService(esi)
 
     async def fake_fetch_all(sql: str, params: list) -> list[dict]:
+        if "FROM corpTaxIdentity" in sql:
+            return []
         if "FROM corpActivityMonthly" in sql:
             assert params == [2026, 4]
             return []
@@ -184,6 +248,8 @@ async def test_activity_report_reads_monthly_snapshot(monkeypatch: pytest.Monkey
     service = ActivityService(esi)
 
     async def fake_fetch_all(sql: str, params: list) -> list[dict]:
+        if "FROM corpTaxIdentity" in sql:
+            return []
         if "FROM corpActivityMonthly" in sql:
             assert params == [2026, 4]
             return [
@@ -229,6 +295,8 @@ async def test_activity_report_uses_interval_minutes_when_monthly_is_stale(monke
     service = ActivityService(esi)
 
     async def fake_fetch_all(sql: str, params: list) -> list[dict]:
+        if "FROM corpTaxIdentity" in sql:
+            return []
         if "FROM corpActivityMonthly" in sql:
             assert params == [2026, 5]
             return [
@@ -328,6 +396,8 @@ async def test_activity_report_counts_online_snapshot_until_snapshot_time(monkey
             return current
 
     async def fake_fetch_all(sql: str, params: list) -> list[dict]:
+        if "FROM corpTaxIdentity" in sql:
+            return []
         if "FROM corpActivityMonthly" in sql:
             assert params == [2026, 4]
             return []
