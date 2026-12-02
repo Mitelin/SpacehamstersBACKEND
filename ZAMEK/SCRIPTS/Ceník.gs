@@ -119,19 +119,15 @@ function pricelistAddNewBuyouts () {
         let type = getTypeByName(item);
         console.log(type);
 
-        // identify price formula
-        // ice = 95% Jita buy
-        // moon asteroids = calculated price
-        // other = 95% Jita buy
-        let formula = '=W' + (lastPricelistRow + 3) + ' *0,95';
-        if (type.category_name == 'Asteroid') {
-          if (type.group_name == 'Ice') '=W' + (lastPricelistRow + 3) + ' *0,95';
-          else formula = '=I' + (lastPricelistRow + 3);
-        }
+        const rowNum = lastPricelistRow + 3;
+        const formula = buyoutFormula_(rowNum, type.category_name, type.name);
+        const localPrice = iceLocalTypes_.has(type.name) ? localIceBuy_(type.name) : '';
+        const calculated = type.group_name == 'Ice'
+          ? calculateOrePrice(type.name, 0.9, 0, 0, '', true).jitaBuy : localPrice;
 
         // add item to buyouts
         g_pricelist.push([item, type.type_id, type.name])
-        pricelistSheet.getRange(lastPricelistRow + 3,1 , 1, 8).setValues([[
+        pricelistSheet.getRange(rowNum,1 , 1, 9).setValues([[
           item,
           type.type_id, 
           type.name, 
@@ -139,7 +135,7 @@ function pricelistAddNewBuyouts () {
           type.category_name,
           '',
           '=sumif(Sklady!D:D;A'+ (lastPricelistRow + 3) + ';Sklady!F:F)',
-          formula
+          formula, calculated
         ]]);
 
         // fetch tycoon price
@@ -551,6 +547,11 @@ function testxxx() {
 /*
  * objekt ceniku
  */
+function buyoutFormula_(row, category, name) {
+  if (category == 'Asteroid') return '=I' + row;
+  return '=' + (iceLocalTypes_.has(name) ? 'I' : 'W') + row + ' *0,95';
+}
+
 var priceList = {
   l_data: null,       // nacteny cenik
   l_indexByName: null,
@@ -637,23 +638,18 @@ var priceList = {
       let headers = response.getHeaders();
       let expires = headers.Expires;
 
-      // identify price formula
-      // ice = 95% Jita buy
-      // moon asteroids = calculated price
-      // other = 95% Jita buy
-      let formula = '=W' + (lastPricelistRow + 3) + ' *0,95';
+      const formula = buyoutFormula_(lastPricelistRow + 3, type.category_name, type.type_name);
       let buyout = data.buyAvgFivePercent * 0.95;
       let minerals = '';
       let calcbuyout = '';
       if (type.category_name == 'Asteroid') {
-        if (type.group_name == 'Ice') '=W' + (lastPricelistRow + 3) + ' *0,95';
-        else {
-          formula = '=I' + (lastPricelistRow + 3);
-          ore = calculateOrePrice (type.type_name, 0.9, 0, 0.00, '');
-          buyout = ore.jitaBuy;
-          calcbuyout = buyout;
-          minerals = JSON.stringify(ore.minerals);
-        }
+        const ore = calculateOrePrice(type.type_name, 0.9, 0, 0, '', type.group == 'Ice');
+        buyout = ore.jitaBuy;
+        calcbuyout = buyout;
+        minerals = JSON.stringify(ore.minerals);
+      } else if (iceLocalTypes_.has(type.type_name)) {
+        calcbuyout = localIceBuy_(type.type_name);
+        buyout = calcbuyout * 0.95;
       }
 
       // add item to buyouts
@@ -827,7 +823,8 @@ function pricelistCalculateOre () {
 //  pricelistSheet.activate()
 
   // inicializuj cenik
-  if (!priceList.l_data) priceList.init();
+  priceList.init(true);
+  const missing = new Set();
 
   // prochazej jednotlive polozky ceniku a zpracuj ty s kategorii Asteroid
   let i = 0
@@ -856,7 +853,23 @@ function pricelistCalculateOre () {
       pricelistSheet.getRange(2 + i, 9, 1, 1).setValue(price.jitaBuy);
       if (!minerals) pricelistSheet.getRange(2 + i, 35, 1, 1).setValue(JSON.stringify(price.minerals));
 */    
-    if (category == 'Asteroid') {
+    if (iceLocalTypes_.has(type) || group == 'Ice') {
+      let calculated;
+      try {
+        if (group == 'Ice') {
+          const price = calculateOrePrice(type, 0.9, 0, 0, minerals, true);
+          calculated = price.jitaBuy;
+          if (!minerals) pricelistSheet.getRange(2 + i, 35).setValue(JSON.stringify(price.minerals));
+        } else {
+          calculated = localIceBuy_(type);
+        }
+      } catch (error) {
+        if (!(error instanceof MissingIcePriceError_)) throw error;
+        missing.add(error.message);
+        calculated = '=NA()';
+      }
+      pricelistSheet.getRange(2 + i, 8, 1, 2).setValues([[buyoutFormula_(2 + i, category, type), calculated]]);
+    } else if (category == 'Asteroid') {
       let price = calculateOrePrice (type, 0.9, 0, 0.00, minerals);
       pricelistSheet.getRange(2 + i, 9, 1, 1).setValue(price.jitaBuy);
       if (!minerals) pricelistSheet.getRange(2 + i, 35, 1, 1).setValue(JSON.stringify(price.minerals));
@@ -870,6 +883,11 @@ function pricelistCalculateOre () {
     }
     i++;
   } while (i < priceList.l_data.length);
+  if (missing.size) {
+    const message = Array.from(missing).join('\n');
+    console.warn(message);
+    SpreadsheetApp.getActive().toast(message, 'Vykupy', 10);
+  }
 }
 
 /*

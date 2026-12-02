@@ -1050,7 +1050,7 @@ globalThis.Eve = globalThis.Eve || (()=>{
         
         // get max pages from response header
         let headers = response.getHeaders();
-        maxPage = headers["x-pages"];
+        maxPage = headers["x-pages"] || headers["X-Pages"] || 1;
         let expires = Date.parse(headers["Expires"]);
         let date = Date.parse(headers["Date"]);
         let lastModified = Date.parse(headers["Last-Modified"]);

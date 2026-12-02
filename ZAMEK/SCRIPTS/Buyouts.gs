@@ -15,7 +15,9 @@ function getBuyOuts_() {
       name: row[2],
       group: row[3],
       category: row[4],
-      buyout: row[7],
+      // Refresh may have failed before migrating the old Jita-based H formula.
+      buyout: iceLocalTypes_.has(row[0]) ? localIceBuy_(row[0]) * 0.95 :
+        row[3] == 'Ice' ? calculateOrePrice(row[0], 0.9, 0, 0, row[34], true).jitaBuy : row[7],
       eveAverage: row[pricecolEVE - 1],
       eveAdjusted: row[pricecolEVE],
       jitaSplitTop5: row[pricecolEVE + 1],
@@ -32,6 +34,7 @@ function getBuyOuts_() {
     try {
       if (allowNetworkFetch) return priceList.getTypeIdPrice(typeId);
     } catch (e) {
+      if (e instanceof MissingIcePriceError_) throw e;
       // fall through to cached-only lookup
     }
     return getCachedTypeIdPrice_(typeId);
