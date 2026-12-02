@@ -98,6 +98,8 @@ Notes:
 
 - This repo intentionally does not version-control SDE data. Download/keep the CCP JSONL locally.
 - If you store SDE somewhere else, set `database.sde_import.ccp_jsonl_dir` to that folder.
+- The current [CCP SDE API](https://developers.eveonline.com/docs/services/static-data/) uses named record identifiers instead of `_key`. Before using these JSONL files with this importer, copy each record's identifier (specified by the table schema's `x-sde-key`) into `_key`, retaining the other fields. Create `_sde.jsonl` from the release manifest's `buildNumber` and `releaseDate`.
+- Pin all downloaded table URLs to one manifest release. Multiple releases can share a build number; the launcher currently detects updates by `buildNumber` only.
 
 Expected files (minimum):
 
@@ -109,6 +111,8 @@ Expected files (minimum):
 - `typeMaterials.jsonl`
 
 On first run (and whenever CCP `buildNumber` changes), the launcher imports/updates the minimal SDE tables in MariaDB.
+
+For a complete refresh of an existing SDE, note that the importer only upserts rows: removed blueprint materials, reprocessing materials, and other obsolete records are not deleted. Back up the SDE tables and source files first, rehearse the backup restore, import into empty staging tables, and validate the imported rows and calculation endpoints before atomically renaming all tables in `MINIMAL_SDE_TABLES` (including `sdeVersion`). Keep the old tables and files for rollback; do not replace corporation tables. Activate the matching JSONL files at the configured path so the next launcher run sees the same version.
 
 ### 4) Run launcher (watchdog)
 
